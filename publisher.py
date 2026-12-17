@@ -19,7 +19,7 @@ import urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-API = "https://graph.instagram.com/v26.0"
+API = "https://graph.facebook.com/v26.0"   # Unified login, the setup new Meta apps get
 AD_LABEL = "Ad | Affiliate links"
 AI_TEXT = "AI-generated creator"
 HASHED = ("id", "type", "caption", "media", "cover", "publish_at", "affiliate", "trial")
@@ -218,10 +218,13 @@ def api(method, path, **params):
 
 
 def account(config):
-    me = api("GET", "me", fields="user_id,username")
-    if me["username"].lower() != config["username"].lower():
-        raise PublishError(f"token belongs to @{me['username']}, not @{config['username']}; nothing posted")
-    return me["user_id"]
+    # The token belongs to a system user, so look the page up among its accounts.
+    rows = api("GET", "me/assigned_instagram_accounts", fields="id,username", limit=100).get("data", [])
+    for r in rows:
+        if r.get("username", "").lower() == config["username"].lower():
+            return r["id"]
+    found = ", ".join("@" + r.get("username", "?") for r in rows) or "no Instagram account"
+    raise PublishError(f"token gives access to {found}, not @{config['username']}; nothing posted")
 
 
 def media_url(config, path):
