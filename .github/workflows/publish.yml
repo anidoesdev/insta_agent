@@ -1,0 +1,39 @@
+name: Publish
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+    inputs:
+      task:
+        type: choice
+        options: [check, publish-due, insights]
+        default: check
+permissions:
+  contents: write
+concurrency:
+  group: instagram
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Run
+        env:
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          TASK: ${{ inputs.task || 'publish-due' }}
+        run: |
+          git config user.name "page-scheduler"
+          git config user.email "page-scheduler@users.noreply.github.com"
+          if [ "$TASK" = "publish-due" ]; then
+            python3 publisher.py publish-due --git-sync
+          else
+            python3 publisher.py "$TASK"
+          fi
+          if [ "$TASK" = "insights" ]; then
+            git add insights.json
+            git diff --cached --quiet || { git commit -m "Update insights"; git pull --rebase; git push; }
+          fi
