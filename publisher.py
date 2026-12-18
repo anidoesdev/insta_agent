@@ -8,6 +8,7 @@ Commands (run inside the page's repo):
   approve ID [ID..]   record the owner's yes for exactly this content
   unapprove ID [..]   take approval back
   check               confirm the token belongs to the configured account
+  wait --hours H [--git-sync]   hold until the next approved post is due
   publish-due [--dry-run] [--git-sync]
   insights            save per-post numbers to insights.json
 
@@ -25,6 +26,7 @@ AI_TEXT = "AI-generated creator"
 HASHED = ("id", "type", "caption", "media", "cover", "publish_at", "affiliate", "trial")
 DONE = ("published", "missed", "needs_review")
 POLL_SECONDS, POLL_TRIES = 15, 40
+WAIT_STEP = 300
 ROOT = Path(".")
 
 
@@ -385,6 +387,20 @@ def publish_due(dry_run=False, sync=False):
     return int(failed)
 
 
+def wait_for_next(hours, sync=False):
+    """GitHub starts scheduled runs hours apart, so a run stays up for a post that is coming soon."""
+    end = now() + timedelta(hours=hours)
+    while True:
+        if sync:   # pick up cancellations and new posts while waiting
+            subprocess.run(["git", "-C", str(ROOT), "pull", "--rebase", "-q"], check=True)
+        config, approvals, state = load("config.json", {}), load("approvals.json", {}), load("state.json", {})
+        times = [when(p) for p in queue() if status_of(p, config, approvals, state) in ("approved", "publishing")]
+        if not times or min(times) <= now() or min(times) > end:
+            print("Done waiting." if times else "No approved posts coming up.")
+            return 0
+        time.sleep(max(1, min(WAIT_STEP, (min(times) - now()).total_seconds())))
+
+
 def insights():
     config, state, out = load("config.json", {}), load("state.json", {}), load("insights.json", {})
     account(config)
@@ -415,6 +431,9 @@ def main(argv=None):
         sub.add_parser(c)
     for c in ("approve", "unapprove"):
         sub.add_parser(c).add_argument("ids", nargs="+")
+    w = sub.add_parser("wait")
+    w.add_argument("--hours", type=float, default=5)
+    w.add_argument("--git-sync", action="store_true")
     d = sub.add_parser("publish-due")
     d.add_argument("--dry-run", action="store_true")
     d.add_argument("--git-sync", action="store_true")
@@ -431,7 +450,7 @@ def main(argv=None):
 
     config, approvals, state = load("config.json", {}), load("approvals.json", {}), load("state.json", {})
     if "FILL_IN" in json.dumps(config) or not config:
-        if a.cmd == "publish-due":   # scheduled runs stay quiet until setup is done
+        if a.cmd in ("publish-due", "wait"):   # scheduled runs stay quiet until setup is done
             print("Not set up yet.")
             return 0
         sys.exit("Fill in config.json first.")
@@ -453,6 +472,8 @@ def main(argv=None):
                 bad += 1
         print("All good." if not bad else f"{bad} problem(s).")
         return int(bool(bad))
+    if a.cmd == "wait":
+        return wait_for_next(a.hours, a.git_sync)
     if a.cmd in ("approve", "unapprove"):
         by_id = {p["id"]: p for p in queue()}
         missing = [i for i in a.ids if i not in by_id]

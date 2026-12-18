@@ -2,6 +2,9 @@ name: Publish
 on:
   schedule:
     - cron: "7,22,37,52 * * * *"
+  push:
+    branches: [main]
+    paths: [approvals.json]
   workflow_dispatch:
     inputs:
       task:
@@ -16,7 +19,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,6 +32,7 @@ jobs:
           git config user.name "page-scheduler"
           git config user.email "page-scheduler@users.noreply.github.com"
           if [ "$TASK" = "publish-due" ]; then
+            python3 publisher.py wait --hours 5 --git-sync
             python3 publisher.py publish-due --git-sync
           else
             python3 publisher.py "$TASK"
